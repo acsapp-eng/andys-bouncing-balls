@@ -8,7 +8,7 @@ window.BINGO_FIREBASE = {
 
   authDomain: "andys-bouncing-balls.firebaseapp.com",
 
-  databaseURL: https:"//andys-bouncing-balls-default-rtdb.europe-west1.firebasedatabase.app/",
+  databaseURL: "https://andys-bouncing-balls-default-rtdb.europe-west1.firebasedatabase.app/",
 
   projectId: "andys-bouncing-balls",
 
