@@ -6,7 +6,7 @@ function rand(max){if(max<=0)throw Error('Invalid range');const lim=Math.floor(4
 function shuffle(a){for(let i=a.length-1;i>0;i--){let j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 const ranges=[[1,9],[10,19],[20,29],[30,39],[40,49],[50,59],[60,69],[70,79],[80,90]];
 // Allocate each decade to six tickets; each ticket has 15 numbers, five per row.
-// Exact 90-ball six-ticket strip: each ticket has four 1s, four 2s, one 3.
+// Standard UK 90-ball: 1-3 per column, 5 per row; varied valid column patterns.
 function makeStrip(){
  for(let attempt=0;attempt<150;attempt++){
   const counts=Array.from({length:6},()=>Array(9).fill(0));
@@ -31,6 +31,14 @@ function makeStrip(){
    return false;
   }
   if(!allocate(0))continue;
+  // Exchange column occupancies between tickets while retaining each column's
+  // six-ticket total and each ticket's 15 numbers. Allows valid varied patterns.
+  for(let swap=0,limit=1+rand(7);swap<limit;swap++){
+   const t=rand(6),u=(t+1+rand(5))%6,c=rand(9),d=(c+1+rand(8))%9;
+   const a=counts[t][c],b=counts[u][c],x=counts[t][d],y=counts[u][d];
+   if(a===b||x===y||a+x!==b+y||a===y)continue;
+   counts[t][c]=b;counts[u][c]=a;counts[t][d]=y;counts[u][d]=x;
+  }
   const cols=Array.from({length:6},()=>Array.from({length:9},()=>[]));
   for(let c=0;c<9;c++){
    const nums=shuffle(Array.from({length:sizes[c]},(_,i)=>ranges[c][0]+i));let k=0;
@@ -58,7 +66,7 @@ function makeStrip(){
 function validateTicket(g){
  if(!Array.isArray(g)||g.length!==3||!g.every(r=>Array.isArray(r)&&r.length===9&&r.filter(Boolean).length===5))return false;
  const counts=Array.from({length:9},(_,c)=>g.filter(r=>r[c]).length);
- if(counts.filter(n=>n===1).length!==4||counts.filter(n=>n===2).length!==4||counts.filter(n=>n===3).length!==1)return false;
+ if(counts.some(n=>n<1||n>3))return false;
  const nums=g.flat().filter(Boolean);if(new Set(nums).size!==15)return false;
  return g.every(r=>r.every((n,c)=>!n||(n>=ranges[c][0]&&n<=ranges[c][1])))&&
   counts.every((_,c)=>{const a=g.map(r=>r[c]).filter(Boolean);return a.every((n,i)=>i===0||a[i-1]<n)});
@@ -94,8 +102,8 @@ function revealBall(n){
  revealTimer=setTimeout(()=>{clearInterval(reelInterval);reelInterval=null;overlay.textContent=n;revealTimer=setTimeout(finish,350)},650);
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReel();stopAuto()}});
-function stopAuto(){if(autoTimer!==null){clearInterval(autoTimer);autoTimer=null}$('auto').textContent='Start Auto'}
-$('draw').onclick=draw;$('auto').onclick=()=>{if(autoTimer!==null){stopAuto();return}if(!online||!roomData.epoch||roomData.paused||roomData.finished)return;draw();autoTimer=setInterval(()=>{if(!online||roomData.paused||roomData.finished){stopAuto();return}draw()},Number($('delay').value)*1000);$('auto').textContent='Stop Auto'};$('pause').onclick=()=>{stopAuto();updateGame({paused:!roomData.paused}).catch(e=>notice(e.message))};
+function stopAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}$('auto').textContent='Start Auto'}
+$('draw').onclick=draw;$('auto').onclick=()=>{if(autoTimer!==null){stopAuto();return}if(!online||!roomData.epoch||roomData.paused||roomData.finished)return;draw();scheduleAuto();$('auto').textContent='Stop Auto'};$('pause').onclick=()=>{stopAuto();updateGame({paused:!roomData.paused}).catch(e=>notice(e.message))};
 $('newGame').onclick=async()=>{const ids=Object.keys(players);if(!ids.length){notice('No players joined. Wait for players or enable host playing.');return}if(!confirm('Start a new game for '+ids.length+' player(s), including host: '+(hostIsPlaying?'Yes':'No')+'?'))return;stopAuto();clearReel();if(revealTimer)clearTimeout(revealTimer);revealNumber=null;ticketBank=[];try{const bank=[];while(bank.length<ids.length)bank.push(...makeStrip());shuffle(bank);const next=(roomData.epoch||0)+1;const up={};up[gamePath('game')]={epoch:next,history:[],pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false};up[gamePath('tickets')]=Object.fromEntries(ids.map((id,i)=>[id,{grid:bank[i],epoch:next}]));up[gamePath('winners')]=null;up[gamePath('dabs')]=null;up[gamePath('claims')]=null;up[gamePath('results')]=null;await db.ref().update(up)}catch(e){notice(e.message)}};
 function subscribePlayer(){db.ref(gamePath('game')).on('value',s=>{roomData=s.val()||{};renderPlayer();renderWinners()});db.ref(gamePath('tickets/'+uid)).on('value',s=>{myTicket=s.val()||null;if(myTicket&&lastGame!==myTicket.epoch){lastGame=myTicket.epoch;localDabs={};}renderPlayer()});db.ref(gamePath('dabs/'+uid)).on('value',s=>{const d=s.val();if(d&&d.epoch===lastGame)localDabs=d.marks||{};renderPlayer()});db.ref(gamePath('winners')).on('value',s=>{winnerData=s.val()||{};renderWinners()});db.ref(gamePath('results/'+uid)).on('value',s=>{const x=s.val();if(x&&x.epoch===roomData.epoch)notice(x.message)})}
 function renderPlayer(){if(role!=='player')return;const g=roomData||{},h=g.history||[],stage=g.stage||0;$('playerBall').textContent=h.length?h[h.length-1]:'?';$('playerStage').textContent=STAGES[stage]||'FINISHED';$('claim').textContent=(STAGES[stage]||'GAME OVER')+'!';$('claim').disabled=!online||!myTicket||!g.epoch||myTicket.epoch!==g.epoch||g.paused||g.finished;
@@ -145,3 +153,34 @@ $('hostTicketClaim').addEventListener('click',async()=>{
  if(!hostIsPlaying||!myTicket||myTicket.epoch!==roomData.epoch||roomData.paused||roomData.finished)return;
  try{await db.ref(gamePath('claims/'+uid)).set({epoch:roomData.epoch,stage:roomData.stage||0,at:firebase.database.ServerValue.TIMESTAMP,nonce:Date.now()});notice('Your claim submitted for normal host review.')}catch(e){notice(e.message)}
 });
+
+// V3.5 invitation link: room code is a convenience, never an authentication token.
+(function initInvitations(){
+ const code=new URLSearchParams(window.location.search).get('room');
+ if(code&&/^[0-9]{6}$/.test(code)){
+  $('joinCode').value=code;
+  hide('joinForm',true);
+  const note=document.createElement('p');note.className='status';note.textContent='Invitation received for room '+code+'. Enter your name, then tap Join room.';
+  $('joinForm').prepend(note);
+ }
+ function invite(){const code=$('hostCode').textContent.trim();if(!/^[0-9]{6}$/.test(code))throw Error('Create a room first');
+  const url=new URL(window.location.href);url.search='';url.hash='';url.searchParams.set('room',code);
+  return "🎱 You're invited to Andy's Bouncing Balls!\nJoin my 90-ball bingo room: "+code+"\n"+url.toString()+"\nEnter your name and tap Join room.";
+ }
+ $('shareWhatsApp').addEventListener('click',()=>{try{const message=invite();window.open('https://api.whatsapp.com/send?text='+encodeURIComponent(message),'_blank','noopener,noreferrer')}catch(e){notice(e.message)}});
+ $('copyInvite').addEventListener('click',async()=>{try{const message=invite();if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(message)}else{const t=document.createElement('textarea');t.value=message;document.body.append(t);t.select();if(!document.execCommand('copy'))throw Error('Clipboard unavailable');t.remove()}notice('Invitation copied')}catch(e){notice('Copy failed: '+e.message)}});
+})();
+
+function scheduleAuto(){if(autoTimer!==null)clearTimeout(autoTimer);
+ const ms=Math.max(3000,Math.min(30000,Number($('delay').value||8)*1000));
+ autoTimer=setTimeout(async()=>{
+  if(!online||!roomData.epoch||roomData.paused||roomData.finished||(roomData.history||[]).length>=90){stopAuto();return}
+  if(revealNumber){scheduleAuto();return}
+  await draw();if(autoTimer!==null)scheduleAuto();
+ },ms);
+}
+(function initInterval(){const slider=$('delay'),out=$('delayValue');
+ try{const v=Number(localStorage.getItem('bingoCallInterval'));if(Number.isInteger(v)&&v>=3&&v<=30)slider.value=String(v)}catch(e){}
+ function update(){out.textContent=slider.value+' seconds';try{localStorage.setItem('bingoCallInterval',slider.value)}catch(e){}}
+ slider.addEventListener('input',update);update();
+})();
