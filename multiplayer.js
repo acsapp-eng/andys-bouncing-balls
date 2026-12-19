@@ -6,23 +6,67 @@ function rand(max){if(max<=0)throw Error('Invalid range');const lim=Math.floor(4
 function shuffle(a){for(let i=a.length-1;i>0;i--){let j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 const ranges=[[1,9],[10,19],[20,29],[30,39],[40,49],[50,59],[60,69],[70,79],[80,90]];
 // Allocate each decade to six tickets; each ticket has 15 numbers, five per row.
-function makeStrip(){for(let attempt=0;attempt<1500;attempt++){
- const cols=Array.from({length:6},()=>Array.from({length:9},()=>[]));const totals=Array(6).fill(0);let ok=true;
- for(let c=0;c<9;c++){let nums=shuffle(Array.from({length:ranges[c][1]-ranges[c][0]+1},(_,i)=>ranges[c][0]+i));
- for(const n of nums){let options=Array.from({length:6},(_,i)=>i).filter(i=>cols[i][c].length<3&&totals[i]<15);if(!options.length){ok=false;break}
- options=shuffle(options).sort((a,b)=>(totals[a]-totals[b])*4+cols[a][c].length-cols[b][c].length);const k=options[0];cols[k][c].push(n);totals[k]++}if(!ok)break}
- if(!ok||totals.some(n=>n!==15))continue;
- const tickets=[];
- for(let t=0;t<6;t++){
- const grid=Array.from({length:3},()=>Array(9).fill(0)),rowCount=[0,0,0];
- function place(c){if(c===9)return rowCount.every(n=>n===5);const ns=cols[t][c].slice().sort((a,b)=>a-b);const masks=ns.length===1?[[0],[1],[2]]:ns.length===2?[[0,1],[0,2],[1,2]]:[[0,1,2]];
- for(const rows of shuffle(masks)){if(rows.some(r=>rowCount[r]>=5))continue;rows.forEach((r,i)=>{grid[r][c]=ns[i];rowCount[r]++});if(place(c+1))return true;rows.forEach(r=>{grid[r][c]=0;rowCount[r]--})}return false}
- if(!place(0)){ok=false;break}tickets.push(grid)}if(ok)return tickets;
- }throw Error('Ticket strip generation failed; try again')}
-function validateTicket(g){return Array.isArray(g)&&g.length===3&&g.every(r=>Array.isArray(r)&&r.length===9&&r.filter(Boolean).length===5)&&new Set(g.flat().filter(Boolean)).size===15}
+// Exact 90-ball six-ticket strip: each ticket has four 1s, four 2s, one 3.
+function makeStrip(){
+ for(let attempt=0;attempt<150;attempt++){
+  const counts=Array.from({length:6},()=>Array(9).fill(0));
+  const left=Array.from({length:6},()=>[4,4,1]);
+  const sizes=ranges.map(([a,b])=>b-a+1);
+  function allocate(c){
+   if(c===9)return left.every(x=>x.every(v=>v===0));
+   const candidates=[];
+   function enumerate(t,remain,arr){
+    if(t===6){if(remain===0)candidates.push(arr.slice());return}
+    for(const n of shuffle([1,2,3])){
+     if(left[t][n-1]===0||remain-n<6-t-1||remain-n>3*(6-t-1))continue;
+     arr.push(n);enumerate(t+1,remain-n,arr);arr.pop();
+    }
+   }
+   enumerate(0,sizes[c],[]);shuffle(candidates);
+   for(const pattern of candidates){
+    pattern.forEach((n,t)=>{counts[t][c]=n;left[t][n-1]--});
+    if(allocate(c+1))return true;
+    pattern.forEach((n,t)=>{left[t][n-1]++;counts[t][c]=0});
+   }
+   return false;
+  }
+  if(!allocate(0))continue;
+  const cols=Array.from({length:6},()=>Array.from({length:9},()=>[]));
+  for(let c=0;c<9;c++){
+   const nums=shuffle(Array.from({length:sizes[c]},(_,i)=>ranges[c][0]+i));let k=0;
+   for(let t=0;t<6;t++){cols[t][c]=nums.slice(k,k+counts[t][c]).sort((a,b)=>a-b);k+=counts[t][c]}
+  }
+  const tickets=[];let valid=true;
+  for(let t=0;t<6;t++){
+   const grid=Array.from({length:3},()=>Array(9).fill(0)),rowCount=[0,0,0];
+   function place(c){
+    if(c===9)return rowCount.every(n=>n===5);
+    const ns=cols[t][c];const masks=ns.length===1?[[0],[1],[2]]:ns.length===2?[[0,1],[0,2],[1,2]]:[[0,1,2]];
+    for(const rows of shuffle(masks)){
+     if(rows.some(r=>rowCount[r]>=5))continue;
+     rows.forEach((r,i)=>{grid[r][c]=ns[i];rowCount[r]++});
+     if(place(c+1))return true;
+     rows.forEach(r=>{grid[r][c]=0;rowCount[r]--});
+    }return false;
+   }
+   if(!place(0)){valid=false;break}tickets.push(grid);
+  }
+  if(valid&&tickets.every(validateTicket))return tickets;
+ }
+ throw Error('Unable to generate valid six-ticket strip; please retry');
+}
+function validateTicket(g){
+ if(!Array.isArray(g)||g.length!==3||!g.every(r=>Array.isArray(r)&&r.length===9&&r.filter(Boolean).length===5))return false;
+ const counts=Array.from({length:9},(_,c)=>g.filter(r=>r[c]).length);
+ if(counts.filter(n=>n===1).length!==4||counts.filter(n=>n===2).length!==4||counts.filter(n=>n===3).length!==1)return false;
+ const nums=g.flat().filter(Boolean);if(new Set(nums).size!==15)return false;
+ return g.every(r=>r.every((n,c)=>!n||(n>=ranges[c][0]&&n<=ranges[c][1])))&&
+  counts.every((_,c)=>{const a=g.map(r=>r[c]).filter(Boolean);return a.every((n,i)=>i===0||a[i-1]<n)});
+}
 function validClaim(ticket,history,stage){const called=new Set(history),complete=ticket.map(row=>row.filter(Boolean).every(n=>called.has(n))),needed=stage===0?1:stage===1?2:3;return {valid:complete.filter(Boolean).length>=needed,missing:ticket.flat().filter(n=>n&&!called.has(n)),complete}}
 function cleanName(s){return s.trim().replace(/[<>]/g,'').slice(0,20)}
-function say(n){if(!$('voice').checked||!('speechSynthesis'in window))return;try{speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(String(n));u.lang='en-GB';speechSynthesis.speak(u)}catch(e){}}
+const CALLS={"1": "Kelly's Eye", "2": "One Little Duck", "3": "Cup of Tea", "4": "Knock at the Door", "5": "Man Alive", "6": "Half a Dozen", "7": "Lucky Seven", "8": "Garden Gate", "9": "Doctor's Orders", "10": "Prime Minister's Den", "11": "Legs Eleven", "12": "One Dozen", "13": "Unlucky for Some", "14": "Valentine's Day", "15": "Young and Keen", "16": "Sweet Sixteen", "17": "Dancing Queen", "18": "Coming of Age", "19": "Goodbye Teens", "20": "One Score", "21": "Key of the Door", "22": "Two Little Ducks", "23": "Thee and Me", "24": "Two Dozen", "25": "Duck and Dive", "26": "Pick and Mix", "27": "Gateway to Heaven", "28": "Overweight", "29": "Rise and Shine", "30": "Dirty Gertie", "31": "Get Up and Run", "32": "Buckle My Shoe", "33": "All the Threes", "34": "Ask for More", "35": "Jump and Jive", "36": "Three Dozen", "37": "More than Eleven", "38": "Christmas Cake", "39": "39 Steps", "40": "Life Begins", "41": "Time for Fun", "42": "Winnie the Pooh", "43": "Down on Your Knees", "44": "Droopy Drawers", "45": "Halfway There", "46": "Up to Tricks", "47": "Four and Seven", "48": "Four Dozen", "49": "PC", "50": "Half a Century", "51": "Tweak of the Thumb", "52": "Weeks in a Year", "53": "Stuck in the Tree", "54": "Clean the Floor", "55": "Snakes Alive", "56": "Was She Worth It?", "57": "Heinz Varieties", "58": "Make Them Wait", "59": "Brighton Line", "60": "Five Dozen", "61": "Baker's Bun", "62": "Tickety-Boo", "63": "Tickle Me 63", "64": "Almost Retired", "65": "Old Age Pension", "66": "Clickety Click", "67": "Made in Heaven", "68": "Saving Grace", "69": "Either Way Up", "70": "Three Score and Ten", "71": "Bang on the Drum", "72": "Six Dozen", "73": "Queen Bee", "74": "Hit the Floor", "75": "Strive and Strive", "76": "Trombones", "77": "Sunset Strip", "78": "Heaven's Gate", "79": "One More Time", "80": "Four Score", "81": "Stop and Run", "82": "Straight On Through", "83": "Time for Tea", "84": "Seven Dozen", "85": "Staying Alive", "86": "Between the Sticks", "87": "Torquay in Devon", "88": "Two Fat Ladies", "89": "Nearly There", "90": "Top of the Shop"};
+function say(n){if(!$('voice').checked||!('speechSynthesis'in window))return;try{speechSynthesis.cancel();let u=new SpeechSynthesisUtterance($('callStyle').value==='traditional'?CALLS[n]+', '+n:String(n));u.lang='en-GB';speechSynthesis.speak(u)}catch(e){}}
 function gamePath(p=''){return 'rooms/'+room+(p?'/'+p:'')}
 async function startFirebase(){const cfg=window.BINGO_FIREBASE||{};if(!cfg.apiKey||!cfg.databaseURL||!cfg.projectId){$('configStatus').textContent='Firebase not configured yet. Complete firebase-config.js and publish via HTTPS.';return false}
  if(typeof firebase==='undefined'){ $('configStatus').textContent='Firebase libraries did not load. Check internet access.';return false}
@@ -32,15 +76,25 @@ $('joinMode').onclick=()=>hide('joinForm',true);
 $('hostMode').onclick=async()=>{if(!await ready||!db)return;try{room=String(rand(900000)+100000);const r=db.ref(gamePath());const initial={owner:uid,game:{epoch:1,history:[],pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false},created:firebase.database.ServerValue.TIMESTAMP};const result=await r.transaction(current=>current===null?initial:undefined);if(!result.committed){notice('Room code collision; press Host again');return}role='host';hide('setup',false);hide('host',true);$('hostCode').textContent=room;subscribeHost()}catch(e){notice(e.message)}};
 $('joinButton').onclick=async()=>{if(!await ready||!db)return;const name=cleanName($('nickname').value),code=$('joinCode').value.trim();if(!name||!/^[0-9]{6}$/.test(code)){notice('Enter a nickname and six-digit code');return}room=code;try{const snap=await db.ref(gamePath('owner')).once('value');if(!snap.exists())throw Error('Room not found');await db.ref(gamePath('joins/'+uid)).set({name,joined:firebase.database.ServerValue.TIMESTAMP});role='player';hide('setup',false);hide('player',true);$('playerName').textContent=name;$('playerCode').textContent=room;subscribePlayer()}catch(e){notice(e.message)}};
 function subscribeHost(){db.ref(gamePath('game')).on('value',s=>{roomData=s.val()||{};renderHost()});db.ref(gamePath('joins')).on('value',s=>{players=s.val()||{};allocateTickets().catch(e=>notice(e.message));renderHost()});db.ref(gamePath('tickets')).on('value',s=>{tickets=s.val()||{};renderHost()});db.ref(gamePath('claims')).on('value',s=>{claims=s.val()||{};handleClaims().catch(e=>notice(e.message))});}
-let assigning=false;
-async function allocateTickets(){if(assigning||!role||role!=='host')return;assigning=true;try{const current=(await db.ref(gamePath('tickets')).once('value')).val()||{};const fresh=Object.keys(players).filter(id=>!current[id]);if(!fresh.length)return;const used=new Set(Object.values(current).map(x=>JSON.stringify(x.grid)));let bank=[];for(const id of fresh){if(!bank.length)bank=makeStrip();let grid=bank.pop();while(used.has(JSON.stringify(grid))){if(!bank.length)bank=makeStrip();grid=bank.pop()}used.add(JSON.stringify(grid));await db.ref(gamePath('tickets/'+id)).set({grid,epoch:roomData.epoch||1})}}finally{assigning=false}}
-function renderHost(){if(role!=='host')return;const g=roomData||{},h=g.history||[];$('hostBall').textContent=h.length?h[h.length-1]:'?';$('hostPhrase').textContent=h.length?'Number '+h[h.length-1]:'Ready to play?';$('hostStage').textContent=STAGES[g.stage||0]||'FINISHED';$('hostStatus').textContent=!online?'Offline: calling paused':g.finished?'Game complete':g.paused?'Claim under review / paused':h.length+' called · '+(90-h.length)+' remaining';$('playerCount').textContent=Object.keys(players).length;$('playersList').replaceChildren(...Object.entries(players).map(([id,p])=>{const d=document.createElement('div');d.className='player';d.textContent=p.name+(tickets[id]?' · Ticket allocated':' · Waiting for ticket');return d}));$('hostBoard').replaceChildren(...Array.from({length:90},(_,i)=>{const d=document.createElement('span');d.textContent=i+1;if(h.includes(i+1))d.className='hit';return d}));$('draw').disabled=!online||g.paused||g.finished||h.length===90;}
+let assigning=false, ticketBank=[];
+async function allocateTickets(){if(assigning||!role||role!=='host')return;assigning=true;try{const current=(await db.ref(gamePath('tickets')).once('value')).val()||{};const fresh=Object.keys(players).filter(id=>!current[id]);if(!fresh.length)return;const used=new Set(Object.values(current).map(x=>JSON.stringify(x.grid)));for(const id of fresh){if(!ticketBank.length)ticketBank=makeStrip();let grid=ticketBank.pop();while(used.has(JSON.stringify(grid))){if(!ticketBank.length)ticketBank=makeStrip();grid=ticketBank.pop()}used.add(JSON.stringify(grid));await db.ref(gamePath('tickets/'+id)).set({grid,epoch:roomData.epoch||1})}}finally{assigning=false}}
+function renderHost(){if(role!=='host')return;const g=roomData||{},h=g.history||[];$('hostBall').textContent=h.length?h[h.length-1]:'?';$('hostPhrase').textContent=h.length?CALLS[h[h.length-1]]:'Ready to play?';$('calledCount').textContent=h.length;$('remainingCount').textContent=90-h.length;$('callHistory').replaceChildren(...h.slice().reverse().map(n=>{const s=document.createElement('span');s.className='historyChip';s.textContent=n;return s}));$('hostStage').textContent=STAGES[g.stage||0]||'FINISHED';$('hostStatus').textContent=!online?'Offline: calling paused':g.finished?'Game complete':g.paused?'Claim under review / paused':h.length+' called · '+(90-h.length)+' remaining';$('playerCount').textContent=Object.keys(players).length;$('playersList').replaceChildren(...Object.entries(players).map(([id,p])=>{const d=document.createElement('div');d.className='player';d.textContent=p.name+(tickets[id]?' · Ticket allocated':' · Waiting for ticket');return d}));$('hostBoard').replaceChildren(...Array.from({length:90},(_,i)=>{const d=document.createElement('span');d.textContent=i+1;if(h.includes(i+1))d.className='hit';if(h.at(-1)===i+1)d.classList.add('latest');return d}));$('draw').disabled=!online||g.paused||g.finished||h.length===90;$('auto').disabled=!online||g.paused||g.finished||h.length===90;$('pause').textContent=g.paused?'Resume':'Pause';}
 async function updateGame(patch){if(!online)throw Error('Host offline');const updates={};for(const [k,v] of Object.entries(patch))updates[gamePath('game/'+k)]=v;await db.ref().update(updates)}
 let drawBusy=false;
-async function draw(){if(drawBusy||!online||role!=='host'||roomData.paused||roomData.finished)return;drawBusy=true;try{let drawn=null;await db.ref(gamePath('game')).transaction(g=>{if(!g||g.paused||g.finished||!Array.isArray(g.pool)||!g.pool.length)return;const pool=shuffle(g.pool.slice());drawn=pool.pop();g.pool=pool;g.history=(g.history||[]).concat(drawn);return g});if(drawn!==null)say(drawn)}catch(e){notice('Draw failed: '+e.message);stopAuto()}finally{drawBusy=false}}
+async function draw(){if(drawBusy||!online||role!=='host'||roomData.paused||roomData.finished)return;drawBusy=true;try{let drawn=null;await db.ref(gamePath('game')).transaction(g=>{if(!g||g.paused||g.finished||!Array.isArray(g.pool)||!g.pool.length)return;const pool=shuffle(g.pool.slice());drawn=pool.pop();g.pool=pool;g.history=(g.history||[]).concat(drawn);return g});if(drawn!==null){say(drawn);revealBall(drawn)}}catch(e){notice('Draw failed: '+e.message);stopAuto()}finally{drawBusy=false}}
+let reelInterval=null,reelEnd=null;
+function clearReel(){if(reelInterval!==null)clearInterval(reelInterval);if(reelEnd!==null)clearTimeout(reelEnd);reelInterval=reelEnd=null;$('ballReel').classList.add('hidden')}
+function revealBall(n){
+ clearReel();if(!$('animations').checked||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const overlay=$('ballReel'),options=(roomData.pool||[]).filter(v=>v!==n);
+ overlay.classList.remove('hidden');let i=0;
+ reelInterval=setInterval(()=>{overlay.textContent=options.length?options[(i++*7)%options.length]:n},75);
+ reelEnd=setTimeout(()=>{clearInterval(reelInterval);reelInterval=null;overlay.textContent=n;reelEnd=setTimeout(clearReel,400)},650);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReel();stopAuto()}});
 function stopAuto(){if(autoTimer!==null){clearInterval(autoTimer);autoTimer=null}$('auto').textContent='Start Auto'}
 $('draw').onclick=draw;$('auto').onclick=()=>{if(autoTimer!==null){stopAuto();return}if(!online||roomData.paused||roomData.finished)return;draw();autoTimer=setInterval(()=>{if(!online||roomData.paused||roomData.finished){stopAuto();return}draw()},Number($('delay').value)*1000);$('auto').textContent='Stop Auto'};$('pause').onclick=()=>{stopAuto();updateGame({paused:!roomData.paused}).catch(e=>notice(e.message))};
-$('newGame').onclick=async()=>{if(!confirm('Start a fresh game and replace every player ticket?'))return;stopAuto();try{const bank=[];const ids=Object.keys(players);while(bank.length<ids.length)bank.push(...makeStrip());shuffle(bank);const next=(roomData.epoch||1)+1;const up={};up[gamePath('game')]={epoch:next,history:[],pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false};ids.forEach((id,i)=>{up[gamePath('tickets/'+id)]={grid:bank[i],epoch:next}});up[gamePath('claims')]=null;up[gamePath('results')]=null;await db.ref().update(up)}catch(e){notice(e.message)}};
+$('newGame').onclick=async()=>{if(!confirm('Start a fresh game and replace every player ticket?'))return;stopAuto();clearReel();ticketBank=[];try{const bank=[];const ids=Object.keys(players);while(bank.length<ids.length)bank.push(...makeStrip());shuffle(bank);const next=(roomData.epoch||1)+1;const up={};up[gamePath('game')]={epoch:next,history:[],pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false};ids.forEach((id,i)=>{up[gamePath('tickets/'+id)]={grid:bank[i],epoch:next}});up[gamePath('claims')]=null;up[gamePath('results')]=null;await db.ref().update(up)}catch(e){notice(e.message)}};
 function subscribePlayer(){db.ref(gamePath('game')).on('value',s=>{roomData=s.val()||{};renderPlayer()});db.ref(gamePath('tickets/'+uid)).on('value',s=>{myTicket=s.val()||null;if(myTicket&&lastGame!==myTicket.epoch){lastGame=myTicket.epoch;localDabs={};}renderPlayer()});db.ref(gamePath('dabs/'+uid)).on('value',s=>{const d=s.val();if(d&&d.epoch===lastGame)localDabs=d.marks||{};renderPlayer()});db.ref(gamePath('results/'+uid)).on('value',s=>{const x=s.val();if(x&&x.epoch===roomData.epoch)notice(x.message)})}
 function renderPlayer(){if(role!=='player')return;const g=roomData||{},h=g.history||[],stage=g.stage||0;$('playerBall').textContent=h.length?h[h.length-1]:'?';$('playerStage').textContent=STAGES[stage]||'FINISHED';$('claim').textContent=(STAGES[stage]||'GAME OVER')+'!';$('claim').disabled=!online||!myTicket||!g.epoch||myTicket.epoch!==g.epoch||g.paused||g.finished;
  $('playerStatus').textContent=!online?'Offline: dabs remain available, claims paused':!myTicket?'Waiting for host to allocate your ticket':g.finished?'Game complete':g.paused?'Claim under review':h.length+' balls called · '+(90-h.length)+' remaining';
