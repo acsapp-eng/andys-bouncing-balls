@@ -82,8 +82,8 @@ async function startFirebase(){const cfg=window.BINGO_FIREBASE||{};if(!cfg.apiKe
  try{firebase.initializeApp(cfg);db=firebase.database();auth=firebase.auth();await auth.signInAnonymously();uid=auth.currentUser.uid;$('configStatus').textContent='Connected to Firebase. Choose Host or Join.';db.ref('.info/connected').on('value',s=>{online=!!s.val();if(role==='host'&&!online)stopAuto();if(role)notice(online?'Connected':'Connection lost. Calling and claims are paused.')});return true}catch(e){$('configStatus').textContent='Firebase setup error: '+e.message;return false}}
 const ready=startFirebase();
 $('joinMode').onclick=()=>hide('joinForm',true);
-$('createRoom').onclick=async()=>{if(!await ready||!db){notice('Still connecting to Firebase');return}try{const hostName=cleanName($('hostName').value);if($('hostPlaying').checked&&!hostName){notice('Enter your name to play as host');return}hostIsPlaying=$('hostPlaying').checked;hostDisplayName=hostName||'Host';if(window.refreshHostTabs)refreshHostTabs();room=String(rand(900000)+100000);const r=db.ref(gamePath());gameMode=$('gameMode').value;tournamentLength=Number($('tournamentLength').value);hostSelection=Number($('hostQty').value);$('hostNextQty').value=String(hostSelection);const initial={mode:gameMode,tournamentLength,tournament:{ended:false,gameNumber:0,balances:{},prizes:{}},owner:uid,game:{epoch:0,history:[],revealedCount:0,pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false},created:firebase.database.ServerValue.TIMESTAMP};const result=await r.transaction(current=>current===null?initial:undefined);if(!result.committed){notice('Room code collision; press Host again');return}role='host';if(hostIsPlaying)await db.ref(gamePath('joins/'+uid)).set({name:hostDisplayName,requested:hostSelection,confirmed:0,joined:firebase.database.ServerValue.TIMESTAMP});hide('setup',false);hide('host',true);$('hostCode').textContent=room;subscribeHost()}catch(e){notice(e.message)}};
-$('joinButton').onclick=async()=>{if(!await ready||!db){notice('Still connecting to Firebase; please try Join again.');return}const name=cleanName($('nickname').value),code=$('joinCode').value.trim();if(!name||!/^[0-9]{6}$/.test(code)){notice('Enter a nickname and six-digit code');return}room=code;try{const snap=await db.ref(gamePath('owner')).once('value');if(!snap.exists())throw Error('Room not found');await db.ref(gamePath('joins/'+uid)).set({name,requested:Number($('joinQty').value),confirmed:0,joined:firebase.database.ServerValue.TIMESTAMP});role='player';hide('setup',false);hide('player',true);$('playerName').textContent=name;$('playerCode').textContent=room;$('playerQty').value=$('joinQty').value;subscribePlayer()}catch(e){notice(e.message)}};
+$('createRoom').onclick=async()=>{if(!await ready||!db){notice('Still connecting to Firebase');return}try{const hostName=cleanName($('hostName').value);if($('hostPlaying').checked&&!hostName){notice('Enter your name to play as host');return}hostIsPlaying=$('hostPlaying').checked;hostDisplayName=hostName||'Host';if(window.refreshHostTabs)refreshHostTabs();room=String(rand(900000)+100000);const r=db.ref(gamePath());gameMode='standard';tournamentLength=10;hostSelection=1;$('hostNextQty').value=String(hostSelection);const initial={mode:gameMode,tournamentLength,tournament:{ended:false,gameNumber:0,balances:{},prizes:{}},owner:uid,game:{epoch:0,history:[],revealedCount:0,pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false},created:firebase.database.ServerValue.TIMESTAMP};const result=await r.transaction(current=>current===null?initial:undefined);if(!result.committed){notice('Room code collision; press Host again');return}role='host';if(hostIsPlaying)await db.ref(gamePath('joins/'+uid)).set({name:hostDisplayName,requested:hostSelection,confirmed:0,joined:firebase.database.ServerValue.TIMESTAMP});hide('setup',false);hide('host',true);$('hostCode').textContent=room;subscribeHost()}catch(e){notice(e.message)}};
+$('joinButton').onclick=async()=>{if(!await ready||!db){notice('Still connecting to Firebase; please try Join again.');return}const name=cleanName($('nickname').value),code=$('joinCode').value.trim();if(!name||!/^[0-9]{6}$/.test(code)){notice('Enter a nickname and six-digit code');return}room=code;try{const snap=await db.ref(gamePath('owner')).once('value');if(!snap.exists())throw Error('Room not found');await db.ref(gamePath('joins/'+uid)).set({name,requested:1,confirmed:0,joined:firebase.database.ServerValue.TIMESTAMP});role='player';hide('setup',false);hide('player',true);$('playerName').textContent=name;$('playerCode').textContent=room;$('playerQty').value='1';subscribePlayer()}catch(e){notice(e.message)}};
 function subscribeHost(){subscribeTournament();db.ref(gamePath('game')).on('value',s=>{roomData=s.val()||{};catchUpDabs();renderHost();renderHostTicket();renderTicketNav();renderWinners()});db.ref(gamePath('tickets')).on('value',s=>{tickets=s.val()||{};myTicket=hostIsPlaying?(tickets[uid]||null):null;allMyTickets=normalizeTickets(myTicket);if(myTicket&&lastGame!==myTicket.epoch){lastGame=myTicket.epoch;localDabs={};ticketIndex=0}if(autoDab)queueMicrotask(catchUpDabs);renderHost();renderHostTicket();renderTicketNav()});db.ref(gamePath('winners')).on('value',s=>{winnerData=s.val()||{};renderWinners()});db.ref(gamePath('dabs/'+uid)).on('value',s=>{const d=s.val();if(role==='host'&&d&&d.epoch===lastGame)localDabs=d.marks||{};renderHostTicket()});db.ref(gamePath('claims')).on('value',s=>{claims=s.val()||{};handleClaims().catch(e=>notice(e.message))});}
 let assigning=false, ticketBank=[],hostIsPlaying=false,hostDisplayName='Host',winnerData={},revealNumber=null,revealTimer=null;
 async function allocateTickets(){if(assigning||!role||role!=='host')return;assigning=true;try{const current=(await db.ref(gamePath('tickets')).once('value')).val()||{};const fresh=Object.keys(players).filter(id=>!current[id]);if(!fresh.length)return;const used=new Set(Object.values(current).map(x=>JSON.stringify(x.grid)));for(const id of fresh){if(!ticketBank.length)ticketBank=makeStrip();let grid=ticketBank.pop();while(used.has(JSON.stringify(grid))){if(!ticketBank.length)ticketBank=makeStrip();grid=ticketBank.pop()}used.add(JSON.stringify(grid));await db.ref(gamePath('tickets/'+id)).set({grid,epoch:roomData.epoch||1})}}finally{assigning=false}}
@@ -217,8 +217,8 @@ function scheduleAuto(){if(autoTimer!==null)clearTimeout(autoTimer);
 })();
 
 function subscribeTournament(){
- db.ref(gamePath('mode')).on('value',s=>{gameMode=s.val()||'standard';if(role==='host')$('nextRoomMode').value=gameMode;renderTournament()});
- db.ref(gamePath('tournamentLength')).on('value',s=>{tournamentLength=Number(s.val())||0;renderTournament()});
+ db.ref(gamePath('mode')).on('value',s=>{gameMode=s.val()||'standard';if(role==='host'){$('nextRoomMode').value=gameMode;$('roomMode').value=gameMode;}renderTournament()});
+ db.ref(gamePath('tournamentLength')).on('value',s=>{tournamentLength=Number(s.val())||0;if(role==='host')$('roomLength').value=String(tournamentLength);renderTournament()});
  db.ref(gamePath('tournament')).on('value',s=>{tournament=s.val()||{};renderTournament()});
  db.ref(gamePath('joins')).on('value',s=>{players=s.val()||{};renderTournament();renderHost()});
 }
@@ -250,7 +250,7 @@ function renderTicketNav(){
  if(ticketIndex>=allMyTickets.length)ticketIndex=Math.max(0,allMyTickets.length-1);
  const counter=panel.querySelector('[data-ticket-counter]');
  counter.textContent=allMyTickets.length?'Ticket '+(ticketIndex+1)+' of '+allMyTickets.length:'Waiting for tickets';
- dots.replaceChildren(...allMyTickets.map((_,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Ticket '+(i+1));b.setAttribute('aria-pressed',String(ticketIndex===i));b.onclick=()=>{ticketIndex=i;renderTicketView()};return b}));
+ dots.replaceChildren(...allMyTickets.map((_,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Ticket '+(i+1));b.textContent=String(i+1);b.setAttribute('aria-pressed',String(ticketIndex===i));b.onclick=()=>{ticketIndex=i;renderTicketView()};return b}));
 }
 function renderTicketView(){if(role==='host')renderHostTicket();else renderPlayer()}
 for(const id of ['ticket','hostTicket']){
@@ -295,6 +295,22 @@ function catchUpDabs(){
 function normalizeTickets(t){if(!t)return[];const raw=t.grids??(t.grid?[t.grid]:[]);
  return (Array.isArray(raw)?raw:Object.keys(raw).sort((a,b)=>Number(a)-Number(b)).map(k=>raw[k])).filter(g=>Array.isArray(g)&&validateTicket(g));}
 
+$('applyRoomSettings').onclick=async()=>{
+ if(role!=='host'||!online)return;
+ if(roomData.epoch&&!roomData.finished){notice('Finish the current game before changing settings.');return}
+ const mode=$('roomMode').value,len=Number($('roomLength').value);
+ if(mode===gameMode&&len===tournamentLength){notice('Game settings unchanged.');return}
+ if(!confirm('Apply '+mode+' settings? This starts a fresh session, resets tournament scores, and requires all players to confirm tickets again.'))return;
+ try{
+ const joined=(await db.ref(gamePath('joins')).once('value')).val()||{};
+ const updates={};updates[gamePath('mode')]=mode;updates[gamePath('tournamentLength')]=len;
+ updates[gamePath('tournament')]={ended:false,gameNumber:0,balances:{},prizes:{},pot:0};
+ updates[gamePath('game')]={epoch:0,history:[],revealedCount:0,pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false};
+ for(const key of ['tickets','dabs','claims','results','winners'])updates[gamePath(key)]=null;
+ for(const id of Object.keys(joined))updates[gamePath('joins/'+id+'/confirmed')]=0;
+ await db.ref().update(updates);$('roomSetupStatus').textContent='Settings applied. Players must confirm their tickets.';notice('Settings updated. Confirm tickets before New Game.');
+ }catch(e){notice('Settings: '+e.message)}
+};
 $('newTournament').onclick=async()=>{
  if(role!=='host'||!online)return;
  if(roomData.epoch&&!roomData.finished){notice('Finish the current game first');return}
