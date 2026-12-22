@@ -127,11 +127,30 @@ $('newGame').onclick=async()=>{
  const bank=[];while(bank.length<count)bank.push(...makeStrip());shuffle(bank);
  let offset=0;const allocations={};for(const id of ids){const grids=bank.slice(offset,offset+qty[id]);offset+=qty[id];allocations[id]={epoch:next,grids};}
  const pot=mode==='tournament'?count*5:0,prizes={0:Math.floor(pot*.2),1:Math.floor(pot*.3)};prizes[2]=pot-prizes[0]-prizes[1];
+ up[gamePath('gameRollback')]={epoch:next,previousEpoch:Number(current.game?.epoch||0),tournament:tr};
  up[gamePath('game')]={epoch:next,history:[],revealedCount:0,pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:false};
  up[gamePath('tickets')]=allocations;up[gamePath('winners')]=null;up[gamePath('dabs')]=null;up[gamePath('claims')]=null;up[gamePath('results')]=null;
  up[gamePath('tournament')]={...tr,gameNumber:next,balances,prizes,pot,ended:false};
  await db.ref().update(up);stopAuto();clearReel();ticketIndex=0;notice('Game '+next+' started: '+count+' tickets');
  }catch(e){notice('New Game: '+e.message)}finally{gameLock=false}
+};
+$('endGame').onclick=async()=>{
+ if(role!=='host'||!online||gameLock)return;
+ if(!roomData.epoch||roomData.finished){notice('No active game to cancel.');return}
+ if(!confirm('Cancel this game completely? All ticket costs, allowances, points won and results will be reversed. This game will not count.'))return;
+ gameLock=true;stopAuto();clearReel();if(revealTimer){clearTimeout(revealTimer);revealTimer=null}revealNumber=null;
+ if('speechSynthesis' in window)try{speechSynthesis.cancel()}catch(e){}
+ try{
+ const snapshot=(await db.ref(gamePath()).once('value')).val()||{};
+ const rollback=snapshot.gameRollback;
+ if(!rollback||Number(rollback.epoch)!==Number(snapshot.game?.epoch))throw Error('No matching pre-game snapshot; cancellation refused to protect points.');
+ const prior=Number(rollback.previousEpoch||0),updates={};
+ updates[gamePath('game')]={epoch:prior,history:[],revealedCount:0,pool:Array.from({length:90},(_,i)=>i+1),stage:0,paused:false,finished:prior>0};
+ updates[gamePath('tournament')]=rollback.tournament||{ended:false,gameNumber:0,balances:{},prizes:{},pot:0};
+ for(const key of ['tickets','dabs','claims','results','winners','gameRollback'])updates[gamePath(key)]=null;
+ for(const id of Object.keys(snapshot.joins||{}))updates[gamePath('joins/'+id+'/confirmed')]=0;
+ await db.ref().update(updates);localDabs={};allMyTickets=[];myTicket=null;ticketIndex=0;notice('Game cancelled. Previous points restored. Everyone must confirm tickets again.');
+ }catch(e){notice('End Game: '+e.message)}finally{gameLock=false}
 };
 $('endTournament').onclick=async()=>{if(!confirm('End this tournament?'))return;await db.ref(gamePath('tournament/ended')).set(true)};
 
