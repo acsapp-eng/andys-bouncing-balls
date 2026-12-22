@@ -268,7 +268,7 @@ function catchUpDabs(){if(!autoDab||!allMyTickets.length||!myTicket||myTicket.ep
 (function setupNavigation(){
  const chooser=$('modeChooser'),host=$('hostSetup'),join=$('joinForm');
  function show(which){chooser.classList.toggle('hidden',which!=='choice');host.classList.toggle('hidden',which!=='host');join.classList.toggle('hidden',which!=='join')}
- $('hostMode').onclick=()=>show('host');
+ $('hostMode').addEventListener('click',()=>show('host'));
  $('joinMode').onclick=()=>show('join');
  $('backToChoice').onclick=()=>show('choice');$('backFromJoin').onclick=()=>show('choice');
  const code=new URLSearchParams(location.search).get('room');
