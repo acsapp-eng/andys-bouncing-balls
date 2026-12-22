@@ -253,7 +253,7 @@ function renderTicketNav(){
 }
 function renderTicketView(){if(role==='host')renderHostTicket();else renderPlayer()}
 for(const id of ['ticket','hostTicket']){
- const panel=$(id).parent;
+ const panel=$(id).parentElement;
  let x=0,y=0;$(id).addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY},{passive:true});
  $(id).addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5){ticketIndex=Math.max(0,Math.min(allMyTickets.length-1,ticketIndex+(dx<0?1:-1)));renderTicketView()}},{passive:true});
  panel.querySelector('[data-auto-dab]').onchange=e=>{autoDab=e.target.checked;document.querySelectorAll('[data-auto-dab]').forEach(x=>x.checked=autoDab);catchUpDabs();renderTicketView()};
