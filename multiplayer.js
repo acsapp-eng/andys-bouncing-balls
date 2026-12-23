@@ -248,7 +248,8 @@ function renderTournament(){
  const rows=Object.entries(players).map(([id,v])=>({name:v.name||'Player',points:Number(balances[id]??(tournamentLength*15))})).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name));
  p.querySelector('[data-leaderboard]').replaceChildren(...rows.map((v,i)=>{const d=document.createElement('div');d.className='leaderRow';d.textContent=(i+1)+'. '+v.name+' · '+v.points+' points';return d}));
  });
- $('endTournament').hidden=gameMode!=='tournament'||!!tournament.ended;$('newTournament').hidden=false;$('restartLength').hidden=false;
+   document.querySelectorAll('[data-tournament-setup]').forEach(el=>el.classList.toggle('hidden',gameMode!=='tournament'));
+   $('endTournament').hidden=gameMode!=='tournament'||!!tournament.ended;$('newTournament').hidden=false;
 }
 async function confirmSelection(isHost){
  if(!online||!room)return;
@@ -344,3 +345,13 @@ $('newTournament').onclick=async()=>{
  await db.ref().update(updates);notice('New '+mode+' session ready in the same room. All players must confirm tickets again.');
  }catch(e){notice(e.message)}
 };
+
+// V3.6.8: player tabs and contextual tournament settings.
+(function init368(){
+ const tabs=[...document.querySelectorAll('[data-player-tab]')];
+ function show(key){tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.playerTab===key)));document.querySelectorAll('[data-player-view]').forEach(v=>v.classList.toggle('hidden',v.dataset.playerView!==key));}
+ tabs.forEach(b=>b.addEventListener('click',()=>show(b.dataset.playerTab)));
+ const mode=document.getElementById('roomMode'); const next=document.getElementById('nextRoomMode');
+ function update(){document.querySelectorAll('[data-tournament-setup]').forEach(el=>el.classList.toggle('hidden',mode.value!=='tournament'));}
+ mode.addEventListener('change',update);next.addEventListener('change',()=>{document.getElementById('restartLength').classList.toggle('hidden',next.value!=='tournament');});update();
+})();
